@@ -183,7 +183,7 @@ for repo in Docking-Suite-Multimotor-Colab MolecularDocking TargetScout-PDB-Cola
   git clone --depth 1 "https://github.com/Sbolivar16/${repo}.git" "${STUDENT_HOME}/Docking_Notebooks/${repo}"
 done
 
-uv venv --python "$PY311" /opt/apps/docking-env
+uv venv --python /usr/bin/python3 /opt/apps/docking-env
 uv pip install --python /opt/apps/docking-env/bin/python \
   jupyterlab ipykernel rdkit vina meeko bindview py3Dmol prolif \
   pdb2pqr propka biopython matplotlib seaborn plotly pandas scipy \
@@ -192,7 +192,7 @@ uv pip install --python /opt/apps/docking-env/bin/python \
 /opt/apps/docking-env/bin/python -m ipykernel install \
   --prefix=/opt/apps/docking-env \
   --name="biosuite-docking" \
-  --display-name="BioSuite Docking (Python 3.11)"
+  --display-name="BioSuite Docking (Python 3.12)"
 
 echo ">>> [9/10] Configurando lanzador Suite e icono en el Escritorio..."
 chmod +x /opt/suite-hub/suite_hub.py \
