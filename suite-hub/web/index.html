@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Suite — Plataforma de Química Computacional</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo-mark" aria-hidden="true">S</div>
+        <div>
+          <h1>Suite de Química Computacional</h1>
+          <p class="subtitle">KhemSAR · Docking Molecular · MD-Prep Studio · OncoScout AI · ProtNexus AI · Visores 3D</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="btn-folder" class="btn btn-ghost" type="button">📁 Carpeta de Notebooks</button>
+        <button id="btn-refresh" class="btn btn-ghost" type="button">↻ Actualizar</button>
+      </div>
+    </header>
+
+    <section class="status-strip" id="system-strip">
+      <span class="chip">Cargando estado del sistema...</span>
+    </section>
+
+    <main>
+      <section class="section">
+        <div class="section-head">
+          <h2>Plataformas Principales</h2>
+          <span>Se inician bajo demanda al hacer clic en Abrir (ahorra RAM en VirtualBox)</span>
+        </div>
+        <div id="grid-platforms" class="card-grid"></div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <h2>Suite de Docking Molecular</h2>
+          <span>Laboratorio 3D, JupyterLab local y motores CLI (Vina, OpenBabel, Meeko, BindView)</span>
+        </div>
+        <div id="grid-docking" class="card-grid"></div>
+
+        <div class="notebooks-box">
+          <div class="notebooks-head">
+            <h3>Repositorios de Docking incluidos localmente</h3>
+            <small>Abre JupyterLab arriba para trabajar sin conexión o usa el botón Colab si necesitas GPU.</small>
+          </div>
+          <div id="notebooks-list" class="notebooks-grid"></div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <h2>Visualización Molecular 3D</h2>
+          <span>UCSF ChimeraX (asistente de licencia académica) y PyMOL Open-Source</span>
+        </div>
+        <div id="grid-visualization" class="card-grid"></div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>Entorno académico Linux para VirtualBox · Repositorios de <strong>Sbolivar16</strong></span>
+      <span id="toast" class="toast" role="status" aria-live="polite"></span>
+    </footer>
+  </div>
+
+  <!-- Modal de registros -->
+  <div id="log-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="log-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="log-title">Registro de actividad</h3>
+        <button id="log-close" class="btn btn-ghost" type="button">✕ Cerrar</button>
+      </div>
+      <pre id="log-content" class="log-pre"></pre>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,170 @@
+name: Build BioSuite Linux OVA (VirtualBox)
+
+on:
+  workflow_dispatch:
+    inputs:
+      vm_name:
+        description: "Nombre de la VM y archivo .ova"
+        required: true
+        default: "BioSuite-Linux"
+      disk_size_gb:
+        description: "Capacidad lógica del disco virtual (GB)"
+        required: true
+        default: "32"
+      ram_mb:
+        description: "Memoria RAM por defecto en VirtualBox (MB)"
+        required: true
+        default: "4096"
+      cpus:
+        description: "Número de vCPUs por defecto en VirtualBox"
+        required: true
+        default: "4"
+      student_password:
+        description: "Contraseña del usuario 'estudiante' (auto-login activado)"
+        required: true
+        default: "suite2026"
+      include_pymol:
+        description: "Preinstalar PyMOL Open-Source como visor 3D inmediato"
+        type: boolean
+        default: true
+      publish_release:
+        description: "Publicar también un GitHub Release dividido en partes (1.9 GB) + unidor Windows"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-ova:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout proyecto
+        uses: actions/checkout@v4
+
+      - name: Validar scripts y pruebas unitarias antes de construir
+        run: |
+          bash -n scripts/build_vm_image.sh
+          bash -n scripts/chroot_provision.sh
+          bash -n suite-hub/launch_suite.sh
+          bash -n suite-hub/launch_chimerax.sh
+          bash -n suite-hub/install_chimerax.sh
+          python3 -m unittest discover -s tests -v
+
+      - name: Liberar espacio en el runner Ubuntu (necesario para disco raw + VMDK + OVA)
+        run: |
+          echo "=== Espacio inicial ==="
+          df -h / /mnt
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/lib/android \
+            /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/share/swift \
+            /usr/local/lib/node_modules || true
+          sudo docker system prune -af || true
+          echo "=== Espacio tras limpieza ==="
+          df -h / /mnt
+
+      - name: Instalar herramientas de imagen de disco
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            qemu-utils cloud-guest-utils gdisk e2fsprogs dosfstools parted libxml2-utils
+
+      - name: Elegir directorio temporal con mayor espacio disponible
+        id: workdir
+        run: |
+          ROOT_AVAIL=$(df -BG --output=avail / | tail -1 | tr -dc '0-9')
+          MNT_AVAIL=$(df -BG --output=avail /mnt 2>/dev/null | tail -1 | tr -dc '0-9' || echo 0)
+          if [ "${MNT_AVAIL:-0}" -gt "${ROOT_AVAIL:-0}" ]; then
+            BASE="/mnt/biosuite-build"
+          else
+            BASE="/tmp/biosuite-build"
+          fi
+          sudo mkdir -p "$BASE"
+          sudo chown -R "$(id -u):$(id -g)" "$BASE"
+          echo "work_dir=$BASE" >> "$GITHUB_OUTPUT"
+          echo "Usando WORK_DIR=$BASE (root=${ROOT_AVAIL}G, mnt=${MNT_AVAIL}G)"
+
+      - name: Construir sistema Ubuntu 24.04 + Suite Hub + apps científicas (chroot x86_64)
+        env:
+          WORK_DIR: ${{ steps.workdir.outputs.work_dir }}
+          DISK_SIZE_GB: ${{ inputs.disk_size_gb }}
+          STUDENT_PASSWORD: ${{ inputs.student_password }}
+          INCLUDE_PYMOL: ${{ inputs.include_pymol }}
+        run: |
+          sudo -E bash scripts/build_vm_image.sh
+
+      - name: Convertir disco a VMDK streamOptimized y empaquetar OVA para VirtualBox
+        env:
+          WORK_DIR: ${{ steps.workdir.outputs.work_dir }}
+          VM_NAME: ${{ inputs.vm_name }}
+          DISK_SIZE_GB: ${{ inputs.disk_size_gb }}
+          RAM_MB: ${{ inputs.ram_mb }}
+          CPUS: ${{ inputs.cpus }}
+        run: |
+          OUT_DIR="${WORK_DIR}/out"
+          mkdir -p "$OUT_DIR"
+          python3 scripts/pack_ova.py \
+            --raw-disk "${WORK_DIR}/biosuite-disk.raw" \
+            --output-ova "${OUT_DIR}/${VM_NAME}.ova" \
+            --vm-name "${VM_NAME}" \
+            --disk-size-gb "${DISK_SIZE_GB}" \
+            --cpus "${CPUS}" \
+            --ram-mb "${RAM_MB}"
+
+          # Eliminar raw y vmdk intermedios para liberar disco antes de subir
+          rm -f "${WORK_DIR}/biosuite-disk.raw" "${OUT_DIR}/${VM_NAME}-disk001.vmdk"
+
+          echo "=== Verificando integridad del archivo OVA ==="
+          xmllint --noout "${OUT_DIR}/${VM_NAME}.ovf"
+          tar -tvf "${OUT_DIR}/${VM_NAME}.ova"
+          ls -lh "${OUT_DIR}/${VM_NAME}.ova"
+          sha256sum "${OUT_DIR}/${VM_NAME}.ova" > "${OUT_DIR}/${VM_NAME}.ova.sha256"
+          cat "${OUT_DIR}/${VM_NAME}.ova.sha256"
+
+      - name: Subir archivo .ova como Artifact descargable (sin compresión extra)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.vm_name }}-OVA
+          path: |
+            ${{ steps.workdir.outputs.work_dir }}/out/${{ inputs.vm_name }}.ova
+            ${{ steps.workdir.outputs.work_dir }}/out/${{ inputs.vm_name }}.ova.sha256
+            GUIA_ESTUDIANTES.md
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publicar GitHub Release dividido en partes (opcional para enlace público directo)
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORK_DIR: ${{ steps.workdir.outputs.work_dir }}
+          VM_NAME: ${{ inputs.vm_name }}
+        run: |
+          REL_DIR="${WORK_DIR}/release"
+          mkdir -p "$REL_DIR"
+          OVA_FILE="${WORK_DIR}/out/${VM_NAME}.ova"
+          cp "${WORK_DIR}/out/${VM_NAME}.ova.sha256" "$REL_DIR/"
+          cp GUIA_ESTUDIANTES.md "$REL_DIR/"
+
+          # GitHub Releases tiene límite de 2 GB por archivo; dividir en partes de 1900 MB
+          split -b 1900M -d -a 2 "$OVA_FILE" "${REL_DIR}/${VM_NAME}.ova.part"
+
+          cat << EOF > "${REL_DIR}/Unir_OVA_Windows.bat"
+          @echo off
+          echo Uniendo partes de ${VM_NAME}.ova ...
+          copy /b ${VM_NAME}.ova.part* ${VM_NAME}.ova
+          echo.
+          echo Listo! Ya puedes importar ${VM_NAME}.ova en VirtualBox.
+          pause
+          EOF
+
+          TAG="v$(date +%Y.%m.%d)-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" "${REL_DIR}"/* \
+            --title "${VM_NAME} (${TAG})" \
+            --notes "Máquina virtual Linux (.ova) para VirtualBox en Windows con KhemSAR, Suite de Docking Molecular, MD-Prep Studio, OncoScout AI, ProtNexus AI, PyMOL y asistente UCSF ChimeraX. Descarga todas las partes y ejecuta Unir_OVA_Windows.bat (o descarga el .ova completo desde los Artifacts de este workflow)."
